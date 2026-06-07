@@ -1,0 +1,37 @@
+# =============================================================
+# Dockerfile.prod - Build autonome avec Git
+# Aucun transfert de fichiers nécessaire : Docker clone le repo,
+# compile le backend et génère l'image ready-to-run.
+# =============================================================
+
+# ----- Étape 1 : Cloner le repo et compiler -----
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+RUN apt-get update && apt-get install -y git && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/optimusassets/backend
+
+# Cloner le dépôt privé (branche et token configurables via --build-arg)
+ARG GIT_BRANCH=main
+ARG GITHUB_TOKEN
+RUN git clone --depth 1 --branch ${GIT_BRANCH} \
+    https://${GITHUB_TOKEN}@github.com/ynoubicier/OptimusAssetsCAMPOST.git .
+
+# Se placer dans le dossier backend
+WORKDIR /opt/optimusassets/backend/Optimus_Backend
+
+# Restore and publish the API project (path relative to repository root)
+RUN dotnet restore "OptimusAssets.API/OptimusAssets.API.csproj"
+RUN dotnet publish "OptimusAssets.API/OptimusAssets.API.csproj" -c Release -o /opt/optimusassets/backend/publish /p:UseAppHost=false
+
+# ----- Étape 2 : Image de runtime (légère) -----
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
+WORKDIR /opt/optimusassets/backend/app
+
+# Copier les fichiers publiés depuis l'étape de build
+COPY --from=build /opt/optimusassets/backend/publish .
+
+# Configuration du serveur
+ENV ASPNETCORE_URLS=http://+:8080
+EXPOSE 8080
+
+ENTRYPOINT ["dotnet", "OptimusAssets.API.dll"]
